@@ -1,9 +1,12 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as faceapi from "face-api.js";
+import "./FaceDetector.css";
 
 const FaceDetector = () => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const [expressions, setExpressions] = useState(null);
+  const intervalRef = useRef(null);
 
   // MODELS को direct public/models folder से load करना
   const loadModels = async () => {
@@ -28,62 +31,94 @@ const FaceDetector = () => {
 
   // FACE DETECTION
   const handleVideoOnPlay = () => {
-    setInterval(async () => {
-      if (!videoRef.current) return;
+    // clear any existing interval
+    if (intervalRef.current) clearInterval(intervalRef.current);
+
+    intervalRef.current = setInterval(async () => {
+      if (!videoRef.current || !canvasRef.current) return;
 
       const detections = await faceapi
-        .detectAllFaces(
-          videoRef.current,
-          new faceapi.TinyFaceDetectorOptions()
-        )
+        .detectAllFaces(videoRef.current, new faceapi.TinyFaceDetectorOptions())
         .withFaceLandmarks()
         .withFaceExpressions();
 
-      canvasRef.current.innerHTML = faceapi.createCanvasFromMedia(
-        videoRef.current
-      );
-
+      const canvas = canvasRef.current;
       const displaySize = {
         width: videoRef.current.videoWidth,
         height: videoRef.current.videoHeight,
       };
 
-      faceapi.matchDimensions(canvasRef.current, displaySize);
+      // ensure canvas matches video size
+      canvas.width = displaySize.width;
+      canvas.height = displaySize.height;
+
+      faceapi.matchDimensions(canvas, displaySize);
 
       const resized = faceapi.resizeResults(detections, displaySize);
 
-      canvasRef.current
-        .getContext("2d")
-        .clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      faceapi.draw.drawDetections(canvasRef.current, resized);
-      faceapi.draw.drawFaceLandmarks(canvasRef.current, resized);
-      faceapi.draw.drawFaceExpressions(canvasRef.current, resized);
+      faceapi.draw.drawDetections(canvas, resized);
+      faceapi.draw.drawFaceLandmarks(canvas, resized);
+      faceapi.draw.drawFaceExpressions(canvas, resized);
+
+      // Update expressions state using the first detected face (if any)
+      if (detections.length > 0 && detections[0].expressions) {
+        setExpressions(detections[0].expressions);
+      } else {
+        setExpressions(null);
+      }
     }, 100);
   };
 
   useEffect(() => {
     loadModels();
+
+    return () => {
+      // cleanup interval
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      // stop camera if active
+      if (videoRef.current && videoRef.current.srcObject) {
+        const tracks = videoRef.current.srcObject.getTracks();
+        tracks.forEach((t) => t.stop());
+      }
+    };
   }, []);
 
-  return (
-    <div style={{ textAlign: "center" }}>
-      <video
-        ref={videoRef}
-        onPlay={handleVideoOnPlay}
-        autoPlay
-        muted
-        style={{ width: "500px", borderRadius: "10px" }}
-      />
+  const expressionEntries = expressions
+    ? Object.entries(expressions).sort((a, b) => b[1] - a[1])
+    : [];
 
-      <canvas
-        ref={canvasRef}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-        }}
-      />
+  return (
+    <div className="face-detector-wrapper">
+      <div className="card video-card">
+        <div className="card-title">Camera</div>
+        <div className="video-wrap">
+          <video
+            className="face-video"
+            ref={videoRef}
+            onPlay={handleVideoOnPlay}
+            autoPlay
+            muted
+          />
+          <canvas className="face-canvas" ref={canvasRef} />
+        </div>
+      </div>
+
+      <div className="card expressions-card">
+        <div className="card-title">Expressions</div>
+        <div className="expressions-list">
+          {expressionEntries.length === 0 && <div className="no-face">No face detected</div>}
+          {expressionEntries.map(([name, prob]) => (
+            <div className="expression-row" key={name}>
+              <div className="expression-name">{name}</div>
+              <div className="expression-value">{(prob * 100).toFixed(1)}%</div>
+              <div className="expression-bar"><div style={{ width: `${prob * 100}%` }} /></div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };
