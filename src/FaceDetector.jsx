@@ -116,6 +116,7 @@ const FaceDetector = () => {
               <div className="expression-value">{(prob * 100).toFixed(1)}%</div>
               <div className="expression-bar"><div style={{ width: `${prob * 100}%` }} /></div>
             </div>
+            
           ))}
         </div>
       </div>
